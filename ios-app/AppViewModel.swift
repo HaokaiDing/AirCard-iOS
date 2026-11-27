@@ -1277,7 +1277,23 @@ final class AppViewModel: ObservableObject {
     }
 
     func deleteTendie(item: TendieItem) {
-        try? FileManager.default.removeItem(at: item.fileURL)
+        let fileManager = FileManager.default
+        let docs = fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let legacyOriginal = docs.appendingPathComponent(item.fileURL.lastPathComponent)
+        do {
+            // Older versions copied archives out of Documents and left the original there, so the next scan
+            // would import it again. Remove it as well, unless it is a different archive with the same name.
+            if (try? legacyOriginal.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+               fileManager.contentsEqual(atPath: legacyOriginal.path, andPath: item.fileURL.path) {
+                try fileManager.removeItem(at: legacyOriginal)
+            }
+            if fileManager.fileExists(atPath: item.fileURL.path) {
+                try fileManager.removeItem(at: item.fileURL)
+            }
+        } catch {
+            errorMessage = "Failed to delete \(item.fileName): \(error.localizedDescription)"
+            return
+        }
         tendieItems.removeAll(where: { $0.id == item.id })
         saveTendieItems()
     }

@@ -143,4 +143,50 @@ final class TendiesEngineTests: XCTestCase {
         vm.scanDocumentsForTendies()
         XCTAssertFalse(FileManager.default.fileExists(atPath: stored.path))
     }
+
+    @MainActor
+    func testDeletedLegacyDocumentsTendieDoesNotReappear() throws {
+        try checkLegacyDocumentsTendieDeletion(matchingContents: true)
+    }
+
+    @MainActor
+    func testDeletingTendieKeepsDifferentDocumentsArchiveWithSameName() throws {
+        try checkLegacyDocumentsTendieDeletion(matchingContents: false)
+    }
+
+    // An older version copied the archive from Documents into storage and left the original in Documents.
+    @MainActor
+    private func checkLegacyDocumentsTendieDeletion(matchingContents: Bool) throws {
+        let fileManager = FileManager.default
+        let docs = fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let name = "legacy_\(UUID().uuidString).tendies"
+        let original = docs.appendingPathComponent(name)
+        let item = TendieItem(name: name, fileName: name, relativePath: name)
+        let stored = item.fileURL
+        let defaultsKey = "aircard.saved_tendies"
+        let savedItems = UserDefaults.standard.object(forKey: defaultsKey)
+        defer {
+            try? fileManager.removeItem(at: original)
+            try? fileManager.removeItem(at: stored)
+            UserDefaults.standard.set(savedItems, forKey: defaultsKey)
+        }
+
+        try Data([1]).write(to: original)
+        try Data([matchingContents ? 1 : 2]).write(to: stored)
+        let vm = AppViewModel()
+        XCTAssertTrue(fileManager.fileExists(atPath: original.path))
+
+        vm.tendieItems.append(item)
+        vm.deleteTendie(item: item)
+        XCTAssertFalse(fileManager.fileExists(atPath: stored.path))
+        XCTAssertFalse(vm.tendieItems.contains { $0.id == item.id })
+        XCTAssertEqual(fileManager.fileExists(atPath: original.path), !matchingContents)
+
+        // Only a different archive with the same name is imported again.
+        vm.scanDocumentsForTendies()
+        XCTAssertEqual(fileManager.fileExists(atPath: stored.path), !matchingContents)
+        if !matchingContents {
+            XCTAssertEqual(try Data(contentsOf: stored), Data([1]))
+        }
+    }
 }
